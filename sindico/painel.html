@@ -905,14 +905,26 @@
         .select('id, codigo, remetente, bloco, apto, nome_avulso, criado_em, retirado_em, retirado_por, retirado_documento, registrado_por_nome, registrado_por_cargo, entregue_por_nome, entregue_por_cargo')
         .eq('condominio_id', meuCondominioId)
         .order('criado_em', { ascending: false })
+        .order('id')
         .limit(1000);
       if (historicoPeriodoAtual > 0){
         var cutoffIso = new Date(Date.now() - historicoPeriodoAtual * 24 * 60 * 60 * 1000).toISOString();
         q = q.gte('criado_em', cutoffIso);
       }
 
+      // o servidor entrega no máximo 1000 linhas por pedido: busca em blocos
+      // até acabar (o .limit(1000) acima só vale para o primeiro bloco)
       var r = await q;
-      historicoLinhas = (r.error || !r.data) ? [] : r.data;
+      var linhasHist = (r.error || !r.data) ? [] : r.data;
+      var deHist = 1000;
+      while (!r.error && r.data && r.data.length === 1000 && deHist < 20000){
+        var proximo = await q.range(deHist, deHist + 999);
+        if (proximo.error || !proximo.data) break;
+        linhasHist = linhasHist.concat(proximo.data);
+        if (proximo.data.length < 1000) break;
+        deHist += 1000;
+      }
+      historicoLinhas = linhasHist;
       histAtualizarListaPorteiros();
       histAplicarFiltros();
     }

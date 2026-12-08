@@ -682,7 +682,18 @@
       var [ru, rs, rc, re, rp, ro] = await Promise.all([
         malote.from('unidades').select('*').eq('condominio_id', empresaAtual.id).order('nome'),
         malote.from('setores').select('*').eq('condominio_id', empresaAtual.id).order('nome'),
-        malote.from('colaboradores').select('*').eq('condominio_id', empresaAtual.id).order('nome'),
+        (async function(){
+          // o servidor entrega no máximo 1000 linhas por pedido: busca em blocos
+          var tudo = [], de = 0;
+          for (;;){
+            var rcp = await malote.from('colaboradores').select('*').eq('condominio_id', empresaAtual.id).order('nome').order('id').range(de, de + 999);
+            if (rcp.error) return rcp;
+            tudo = tudo.concat(rcp.data || []);
+            if ((rcp.data || []).length < 1000 || de >= 20000) break;
+            de += 1000;
+          }
+          return { data: tudo, error: null };
+        })(),
         malote.from('encomendas').select('*').eq('condominio_id', empresaAtual.id).order('criado_em', { ascending: false }).limit(50),
         malote.from('porteiros').select('*').eq('condominio_id', empresaAtual.id).order('nome'),
         malote.from('ocorrencias').select('mensagem, criado_em, destinatarios_total, enviados_total').eq('condominio_id', empresaAtual.id).order('criado_em', { ascending: false }).limit(50)

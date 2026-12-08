@@ -2251,13 +2251,11 @@
   async function carregarDados(){
     try {
       if (modoEmpresarial()){
-        var rc = await malote.from('colaboradores').select('*, unidades(nome), setores(nome)').eq('condominio_id', condominioAtual.id);
-        if (rc.error) throw rc.error;
-        residents = rc.data.map(colaboradorFromRow);
+        var linhasCol = await buscarEncomendasPaginado(function(){ return malote.from('colaboradores').select('*, unidades(nome), setores(nome)').eq('condominio_id', condominioAtual.id).order('id'); });
+        residents = linhasCol.map(colaboradorFromRow);
       } else {
-        var rm = await malote.from('moradores').select('*').eq('condominio_id', condominioAtual.id);
-        if (rm.error) throw rm.error;
-        residents = rm.data.map(moradorFromRow);
+        var linhasMor = await buscarEncomendasPaginado(function(){ return malote.from('moradores').select('*').eq('condominio_id', condominioAtual.id).order('id'); });
+        residents = linhasMor.map(moradorFromRow);
       }
       // O servidor devolve no máximo 1000 linhas por consulta, e cada assinatura
       // pesa ~23 kB. Por isso: (1) traz TODAS as pendentes, (2) só as retiradas
