@@ -384,6 +384,9 @@
   // o caso de um porteiro recebendo o link da portaria).
   var isInAppBrowser = /(FBAN|FBAV|Instagram|; ?wv\)|Line\/|MicroMessenger|TikTok)/i.test(navigator.userAgent || '');
   var filtroRetirada = 'todas';
+  // filtro da lista "Aguardando retirada" por dia de CHEGADA: todas | hoje | ontem | dia | antigas
+  var filtroPendentes = 'todas';
+  var diaPendentes = '';
   var qtdBlocos = 1;
 
   var codigoRetiradaAberto = false;
@@ -2054,6 +2057,30 @@
     return html;
   }
 
+  function chaveDia(d){
+    var x = new Date(d);
+    return x.getFullYear() + '-' + String(x.getMonth()+1).padStart(2,'0') + '-' + String(x.getDate()).padStart(2,'0');
+  }
+  function pendentePassaNoFiltro(p){
+    if (filtroPendentes === 'todas') return true;
+    var hojeD = new Date(), ontemD = new Date(); ontemD.setDate(ontemD.getDate() - 1);
+    if (filtroPendentes === 'hoje') return chaveDia(p.criadoEm) === chaveDia(hojeD);
+    if (filtroPendentes === 'ontem') return chaveDia(p.criadoEm) === chaveDia(ontemD);
+    if (filtroPendentes === 'antigas'){ var lim = new Date(); lim.setDate(lim.getDate() - 7); return new Date(p.criadoEm) < lim; }
+    if (filtroPendentes === 'dia') return !diaPendentes || chaveDia(p.criadoEm) === diaPendentes;
+    return true;
+  }
+  function renderFiltroPendentes(){
+    var html = '<div class="chips" style="margin:0 0 12px;">';
+    [['todas','Todas'],['hoje','Hoje'],['ontem','Ontem'],['antigas','Mais de 7 dias'],['dia','Escolher dia']].forEach(function(f){
+      html += '<button type="button" class="chip filtro-chip' + (filtroPendentes===f[0]?' active':'') + '" data-action="filtro-pendentes" data-filtro="' + f[0] + '">' + f[1] + '</button>';
+    });
+    html += '</div>';
+    if (filtroPendentes === 'dia'){
+      html += '<div class="field" style="margin:0 0 12px;"><label>Dia em que a encomenda chegou</label><input type="date" id="f-dia-pend" value="' + esc(diaPendentes) + '" max="' + chaveDia(new Date()) + '"></div>';
+    }
+    return html;
+  }
   function renderHistorico(){
     if (!packages.length){
       var vazio = '<div class="card"><h2>Histórico desta versão</h2>';
@@ -2080,11 +2107,16 @@
 
     html += renderCodigoRetirada();
 
-    html += '<div class="card"><h2>Aguardando retirada' + (pendentes.length ? ' (' + pendentes.length + ')' : '') + '</h2>';
+    var pendentesFiltradas = pendentes.filter(pendentePassaNoFiltro);
+    var tituloPend = pendentes.length ? ' (' + (filtroPendentes !== 'todas' ? pendentesFiltradas.length + ' de ' + pendentes.length : pendentes.length) + ')' : '';
+    html += '<div class="card"><h2>Aguardando retirada' + tituloPend + '</h2>';
+    if (pendentes.length) html += renderFiltroPendentes();
     if (!pendentes.length){
       html += '<div class="empty"><b>Nada aguardando</b>Todas as encomendas registradas já foram retiradas.</div>';
+    } else if (!pendentesFiltradas.length){
+      html += '<div class="empty"><b>Nenhuma encomenda neste filtro</b>' + (filtroPendentes === 'dia' && !diaPendentes ? 'Escolha o dia acima.' : 'Não há encomenda aguardando retirada que tenha chegado nesse período. Toque em "Todas" para ver tudo.') + '</div>';
     } else {
-      pendentes.forEach(function(p){ html += renderHistItem(p, false); });
+      pendentesFiltradas.forEach(function(p){ html += renderHistItem(p, false); });
     }
     html += '</div>';
 
@@ -2709,6 +2741,9 @@
       return '<button type="button" class="chip" style="text-align:left;" data-action="' + acaoEscolher(modo) + '" data-id="' + esc(r.id) + '">' + esc(r.nome) + ' · ' + esc(rotuloLocalResidente(r)) + '</button>';
     }).join('');
   });
+  document.addEventListener('change', function(e){
+    if (e.target && e.target.id === 'f-dia-pend'){ diaPendentes = e.target.value || ''; render(); }
+  });
   document.addEventListener('focusin', function(e){
     if (e.target && e.target.id === 'f-localizar' && !localizarAberto){ localizarAberto = true; atualizarLocalizar(); }
   });
@@ -2813,6 +2848,12 @@
     }
 
     if (action === 'filtro-retirada'){ filtroRetirada = btn.getAttribute('data-periodo'); render(); return; }
+    if (action === 'filtro-pendentes'){
+      filtroPendentes = btn.getAttribute('data-filtro');
+      if (filtroPendentes === 'dia' && !diaPendentes) diaPendentes = chaveDia(new Date());
+      render();
+      return;
+    }
 
     if (action === 'excluir-encomenda'){
       if (modoPorteiro) return;
