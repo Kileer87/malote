@@ -2061,6 +2061,8 @@
       return vazio + renderBackupBox();
     }
 
+    // "Aguardando retirada" mostra SEMPRE todas as pendentes, de qualquer dia.
+    // O filtro (Hoje / Semana / Mês / Todas) vale só para a lista "Retiradas".
     var pendentes = packages.filter(function(p){ return !p.retiradoEm; }).sort(function(a,b){ return new Date(b.criadoEm)-new Date(a.criadoEm); });
     var retirados = pacotesRetiradosFiltrados();
 
