@@ -2184,6 +2184,18 @@
     }
   }
 
+  async function buscarEncomendasPaginado(montar){
+    var tudo = [], de = 0, passo = 500;
+    for (;;){
+      var r = await montar().range(de, de + passo - 1);
+      if (r.error) throw r.error;
+      var dados = r.data || [];
+      tudo = tudo.concat(dados);
+      if (dados.length < passo) break;
+      de += passo;
+    }
+    return tudo;
+  }
   async function carregarDados(){
     try {
       if (modoEmpresarial()){
@@ -2195,9 +2207,17 @@
         if (rm.error) throw rm.error;
         residents = rm.data.map(moradorFromRow);
       }
-      var re = await malote.from('encomendas').select('*').eq('condominio_id', condominioAtual.id);
-      if (re.error) throw re.error;
-      packages = re.data.map(encomendaFromRow);
+      // O servidor devolve no máximo 1000 linhas por consulta, e cada assinatura
+      // pesa ~23 kB. Por isso: (1) traz TODAS as pendentes, (2) só as retiradas
+      // dos últimos 60 dias, (3) sem a imagem da assinatura (ela é buscada só
+      // quando alguém toca em "Ver assinatura"), (4) em blocos de 500.
+      var COLS_ENC = 'id, codigo, criado_em, remetente, observacao, resident_id, colaborador_id, bloco, apto, nome_avulso, telefone_avulso, app_entrega, retirado_em, retirado_por, retirado_documento, foto_path, origem_bipagem, pendente_identificacao, registrado_por_nome, registrado_por_cargo, entregue_por_nome, entregue_por_cargo';
+      var desde60 = new Date(Date.now() - 60 * 86400000).toISOString();
+      var linhasEnc = await Promise.all([
+        buscarEncomendasPaginado(function(){ return malote.from('encomendas').select(COLS_ENC).eq('condominio_id', condominioAtual.id).is('retirado_em', null).order('criado_em', { ascending: false }).order('id'); }),
+        buscarEncomendasPaginado(function(){ return malote.from('encomendas').select(COLS_ENC).eq('condominio_id', condominioAtual.id).gte('retirado_em', desde60).order('retirado_em', { ascending: false }).order('id'); })
+      ]);
+      packages = linhasEnc[0].concat(linhasEnc[1]).map(encomendaFromRow);
       await reaplicarOutboxNosPacotes();
       if (modoPorteiro && modoEmpresarial()){
         // opções pro <select> de Unidade/Setor no cadastro de colaborador do
@@ -2826,6 +2846,14 @@
       var vid = btn.getAttribute('data-id');
       expandedSigId = (expandedSigId === vid) ? null : vid;
       render();
+      // a imagem da assinatura não vem na carga inicial: busca só desta encomenda
+      var pv = packages.filter(function(x){ return x.id === vid; })[0];
+      if (expandedSigId === vid && pv && !pv.retiradoAssinatura){
+        try {
+          var rs = await malote.from('encomendas').select('retirado_assinatura').eq('id', vid).maybeSingle();
+          if (!rs.error && rs.data && rs.data.retirado_assinatura){ pv.retiradoAssinatura = rs.data.retirado_assinatura; render(); }
+        } catch (eSig) { /* sem internet: tente de novo quando a conexão voltar */ }
+      }
       return;
     }
     if (action === 'marcar-todas-apto' || action === 'desmarcar-outras-apto'){
