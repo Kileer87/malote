@@ -255,6 +255,7 @@
   .stat-row{ display:flex; gap:10px; flex-wrap:wrap; }
   .stat-tile{ flex:1 1 100px; background:var(--paper-2); border:1px solid var(--border); border-radius:10px; padding:14px 12px; text-align:center; }
   .stat-tile .num{ font-family:'Fraunces',serif; font-size:26px; font-weight:800; color:var(--accent); line-height:1; }
+  .stat-tile .sub{ font-size:12px; color:var(--ink); margin-top:6px; font-weight:600; }
   .stat-tile .lbl{ font-size:11px; color:var(--ink-muted); text-transform:uppercase; letter-spacing:.04em; margin-top:6px; }
   .chip.filtro-chip{ cursor:pointer; }
   .chip.filtro-chip.active{ background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
@@ -488,8 +489,24 @@
       return new Date(p.retiradoEm) >= limite;
     }).sort(function(a,b){ return new Date(b.retiradoEm) - new Date(a.retiradoEm); });
   }
-  function statTile(label, num){
-    return '<div class="stat-tile"><div class="num">' + num + '</div><div class="lbl">' + esc(label) + '</div></div>';
+  function statTile(label, num, sub){
+    return '<div class="stat-tile"><div class="num">' + num + '</div><div class="lbl">' + esc(label) + '</div>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
+  }
+  // quantas encomendas CHEGARAM no período (a contaEntregas acima conta as RETIRADAS)
+  function contaChegadas(periodo){
+    var limite = limiteDoPeriodo(periodo);
+    return packages.filter(function(p){
+      if (!limite) return true;
+      return new Date(p.criadoEm) >= limite;
+    }).length;
+  }
+  function textoRetiradas(n){ return n + (n === 1 ? ' retirada' : ' retiradas'); }
+  // das que chegaram no período: quantas já saíram e quantas ainda aguardam
+  function subPeriodo(periodo){
+    var limite = limiteDoPeriodo(periodo);
+    var doPeriodo = packages.filter(function(p){ return !limite || new Date(p.criadoEm) >= limite; });
+    var aguardando = doPeriodo.filter(function(p){ return !p.retiradoEm; }).length;
+    return textoRetiradas(contaEntregas(periodo)) + ' · ' + aguardando + ' aguardando';
   }
 
   function findResident(id){ for (var i=0;i<residents.length;i++) if (residents[i].id===id) return residents[i]; return null; }
@@ -2093,11 +2110,12 @@
     var pendentes = packages.filter(function(p){ return !p.retiradoEm; }).sort(function(a,b){ return new Date(b.criadoEm)-new Date(a.criadoEm); });
     var retirados = pacotesRetiradosFiltrados();
 
-    var html = '<div class="card"><h2>Entregas</h2>';
+    var html = '<div class="card"><h2>Movimento de encomendas</h2>';
+    html += '<div class="hint" style="margin:-6px 0 12px;">O número grande é quantas encomendas chegaram; embaixo, quantas já foram retiradas e quantas ainda aguardam.</div>';
     html += '<div class="stat-row">';
-    html += statTile('Hoje', contaEntregas('hoje'));
-    html += statTile('Esta semana', contaEntregas('semana'));
-    html += statTile('Este mês', contaEntregas('mes'));
+    html += statTile('Chegaram hoje', contaChegadas('hoje'), subPeriodo('hoje'));
+    html += statTile('Chegaram na semana', contaChegadas('semana'), subPeriodo('semana'));
+    html += statTile('Chegaram no mês', contaChegadas('mes'), subPeriodo('mes'));
     html += '</div>';
     html += '<div class="chips" style="margin-top:14px;">';
     [['hoje','Hoje'],['semana','Semana'],['mes','Mês'],['todas','Todas']].forEach(function(f){
