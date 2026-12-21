@@ -102,6 +102,12 @@
       <p class="hint" id="vencimento-info" style="display:none;margin-bottom:0;margin-top:4px;"></p>
     </div>
 
+    <div id="painel-aviso-admin" class="card" style="display:none;border:2px solid var(--accent);">
+      <h2 style="margin-bottom:6px;">Aviso da administração do Malote</h2>
+      <p id="aviso-admin-texto" style="margin:0 0 12px;line-height:1.5;"></p>
+      <div class="actions"><button type="button" class="btn btn-primary" id="btn-aviso-admin-pagar" style="width:100%;">Ir para o pagamento</button></div>
+    </div>
+
     <div id="painel-bloqueado" class="card" style="display:none;">
       <p class="hint" id="bloqueado-motivo"></p>
       <h2 style="margin-bottom:4px;">Pagar agora</h2>
@@ -670,6 +676,20 @@
         } else {
           document.getElementById('painel-bloqueado').style.display = 'none';
         }
+      }
+
+      // aviso escrito pela administração do Malote (some sozinho quando o pagamento entra)
+      var elAvisoAdmin = document.getElementById('painel-aviso-admin');
+      if (r.data.aviso_admin && String(r.data.aviso_admin).trim()){
+        document.getElementById('aviso-admin-texto').textContent = r.data.aviso_admin;
+        elAvisoAdmin.style.display = 'block';
+        document.getElementById('btn-aviso-admin-pagar').onclick = function(){
+          var alvo = document.getElementById('painel-bloqueado');
+          if (!alvo || alvo.style.display === 'none') alvo = document.getElementById('painel-mensalidades');
+          if (alvo && alvo.scrollIntoView) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
+      } else {
+        elAvisoAdmin.style.display = 'none';
       }
 
       var valorMensal = malotValorMensalEfetivo(r.data);
@@ -2356,5 +2376,6 @@
     });
   </script>
   <div class="cq-credit" title="Sistema desenvolvido por Cleiton Queiroz, em parceria com Silvana Pedrosa"><span>desenvolvido por</span><div class="cq-credit-logos"><img src="/parceiros/assets/logo-cq.png" alt="Cleiton Queiroz — Soluções em Tecnologia"><span class="cq-credit-sep" aria-hidden="true">+</span><img src="/parceiros/assets/logo-silvana-mark.png" alt="Silvana Pedrosa — Soluções Tecnológicas Inteligentes" style="height:18px;"></div></div>
+<script src="/parceiros/assets/natal.js"></script>
 </body>
 </html>
