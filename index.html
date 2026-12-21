@@ -174,6 +174,13 @@
   .drop:hover{ border-color:var(--accent); color:var(--ink); }
   .preview-wrap{ display:flex; gap:14px; flex-wrap:wrap; align-items:flex-start; margin-top:14px; }
   .preview-wrap img{ max-width:220px; border-radius:8px; border:1px solid var(--border); }
+  .fotos-extras{ display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; align-items:stretch; }
+  .foto-extra{ position:relative; width:84px; height:84px; }
+  .foto-extra img{ width:84px; height:84px; object-fit:cover; border-radius:10px; border:1px solid var(--border); display:block; }
+  .foto-extra-x{ position:absolute; top:-8px; right:-8px; width:24px; height:24px; border-radius:50%; border:0; background:#1f2a44; color:#fff; font-size:16px; line-height:1; padding:0; cursor:pointer; box-shadow:var(--shadow); }
+  .foto-extra-add{ width:84px; height:84px; border:2px dashed var(--accent); border-radius:10px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; color:var(--accent); cursor:pointer; background:rgba(239,107,44,.06); text-align:center; }
+  .foto-extra-mais{ font-size:32px; font-weight:700; line-height:1; }
+  .foto-extra-add small{ font-size:10.5px; font-weight:600; line-height:1.1; padding:0 4px; }
   .status-line{ font-size:13px; color:var(--ink-muted); display:flex; align-items:center; gap:8px; margin-top:10px; }
   .spinner{ width:14px; height:14px; border-radius:50%; border:2px solid var(--border); border-top-color:var(--accent); animation:spin .8s linear infinite; }
   @keyframes spin{ to{ transform:rotate(360deg); } }
@@ -327,6 +334,12 @@
   var editingResidentId = null;
   var addingResidentOpen = false;
   var lastRegisteredId = null;
+  // várias fotos pra mesma pessoa: fotos extras ainda não registradas (fotosExtras)
+  // e ids das encomendas extras já registradas junto com a principal
+  var fotosExtras = [];
+  var lastRegisteredExtras = [];
+  var registrandoGrupo = false;
+  var MAX_FOTOS_GRUPO = 6;
   // Guarda o que já foi digitado no formulário de morador (bloco/apto/nome/
   // whatsapp) enquanto ele ainda está aberto. Precisa disso porque anexar ou
   // remover a foto do morador chama render(), que reconstrói o formulário do
@@ -955,6 +968,30 @@
     msg += ' Codigo: ' + pkg.codigo + '.';
     return msg;
   }
+  // Mensagem única quando o porteiro fotografou mais de uma encomenda pra mesma
+  // pessoa: em vez de 3 avisos, vai 1 só ("chegaram 3 encomendas") com todos os códigos.
+  function buildMessageGrupo(pkg, extrasIds){
+    var todos = [pkg].concat((extrasIds || []).map(function(id){ return packages.filter(function(x){ return x.id === id; })[0]; }).filter(Boolean));
+    var n = todos.length;
+    if (n < 2) return buildMessage(pkg);
+    var resident = pkg.residentId ? findResident(pkg.residentId) : null;
+    var nomeCompleto = resident ? resident.nome : pkg.nomeAvulso;
+    var primeiroNome = (nomeCompleto || '').trim().split(' ')[0] || (modoEmpresarial() ? 'colega' : 'morador(a)');
+    var msg;
+    if (modoEmpresarial()){
+      msg = 'Ola, ' + primeiroNome + '! Chegaram ' + n + ' encomendas para voce';
+    } else {
+      var bloco = resident ? resident.bloco : pkg.bloco;
+      var apto = resident ? resident.apto : pkg.apto;
+      var localTxt = bloco ? ('Bloco ' + bloco + ', Apto ' + apto) : ('Apto ' + apto);
+      msg = 'Ola, ' + primeiroNome + '! Chegaram ' + n + ' encomendas para voce na portaria (' + localTxt + ')';
+    }
+    if (pkg.remetente) msg += ' - ' + pkg.remetente;
+    msg += '. Pode retirar quando for possivel.';
+    if (pkg.observacao) msg += ' Obs: ' + pkg.observacao + '.';
+    msg += ' Codigos: ' + todos.map(function(x){ return x.codigo; }).join(', ') + '.';
+    return msg;
+  }
   function waLink(phone, message){
     var d = digits(phone);
     if (d.length > 0 && d.length <= 11) d = '55' + d;
@@ -1225,8 +1262,10 @@
     if (lastRegisteredId){
       var p = packages.filter(function(x){ return x.id === lastRegisteredId; })[0];
       if (p){
-        html += '<div class="confirm-panel"><h3>' + (p.appEntrega ? 'Pedido registrado' : 'Encomenda registrada') + ' — mensagem pronta</h3>';
-        html += '<div class="msg-preview">' + esc(buildMessage(p)) + '</div>';
+        var nGrupo = 1 + lastRegisteredExtras.length;
+        var msgConfirma = nGrupo > 1 ? buildMessageGrupo(p, lastRegisteredExtras) : buildMessage(p);
+        html += '<div class="confirm-panel"><h3>' + (nGrupo > 1 ? (nGrupo + ' encomendas registradas') : (p.appEntrega ? 'Pedido registrado' : 'Encomenda registrada')) + ' — mensagem pronta</h3>';
+        html += '<div class="msg-preview">' + esc(msgConfirma) + '</div>';
         // Se essa encomenda tem foto (da etiqueta ou a opcional), oferece
         // compartilhar foto + mensagem juntas pelo compartilhamento nativo do
         // aparelho — o link direto do WhatsApp (abaixo) só consegue levar
@@ -1236,13 +1275,13 @@
         // hora; o de baixo já abre direto na conversa certa, mas sem foto.
         var fotoParaCompartilhar = photoDataUrl || pkgFotoManualDataUrl;
         if (p.fotoPath && fotoParaCompartilhar){
-          html += '<p class="hint" style="margin:0 0 8px;">Tem foto anexada. Pra mandar a foto junto da mensagem, use "Compartilhar foto" — só que aí você escolhe o contato na hora, já que o WhatsApp não deixa abrir direto numa conversa levando uma foto junto.</p>';
+          html += '<p class="hint" style="margin:0 0 8px;">' + (nGrupo > 1 ? 'Tem ' + nGrupo + ' fotos anexadas.' : 'Tem foto anexada.') + ' Pra mandar a foto junto da mensagem, use "Compartilhar foto" — só que aí você escolhe o contato na hora, já que o WhatsApp não deixa abrir direto numa conversa levando uma foto junto.</p>';
         }
         html += '<div class="actions">';
         if (p.fotoPath && fotoParaCompartilhar){
-          html += '<button type="button" class="btn btn-primary" data-action="compartilhar-foto" data-id="' + p.id + '">📷 Compartilhar foto + mensagem</button>';
+          html += '<button type="button" class="btn btn-primary" data-action="compartilhar-foto" data-id="' + p.id + '">📷 ' + (nGrupo > 1 ? 'Compartilhar ' + nGrupo + ' fotos + mensagem' : 'Compartilhar foto + mensagem') + '</button>';
         }
-        html += '<a class="btn ' + (p.fotoPath && fotoParaCompartilhar ? 'btn-outline' : 'btn-primary') + '" target="_blank" rel="noopener" href="' + waLink(phoneFor(p), buildMessage(p)) + '" data-action="notify-confirm" data-id="' + p.id + '">Abrir WhatsApp e notificar' + (p.fotoPath && fotoParaCompartilhar ? ' (só texto)' : '') + '</a>';
+        html += '<a class="btn ' + (p.fotoPath && fotoParaCompartilhar ? 'btn-outline' : 'btn-primary') + '" target="_blank" rel="noopener" href="' + waLink(phoneFor(p), msgConfirma) + '" data-action="notify-confirm" data-id="' + p.id + '">Abrir WhatsApp e notificar' + (p.fotoPath && fotoParaCompartilhar ? ' (só texto)' : '') + '</a>';
         html += '<button type="button" class="btn btn-outline" data-action="new-scan">Ler outra etiqueta</button>';
         html += '</div></div>';
         return html;
@@ -1278,6 +1317,17 @@
       }
       html += '<div class="actions"><button type="button" class="btn btn-outline btn-sm" data-action="retake-photo">Trocar foto</button></div>';
       html += '</div></div>';
+      html += '<div class="fotos-extras">';
+      fotosExtras.forEach(function(f, i){
+        html += '<div class="foto-extra"><img src="' + f + '" alt="Foto ' + (i + 2) + '">' +
+          '<button type="button" class="foto-extra-x" data-action="remover-foto-extra" data-i="' + i + '" aria-label="Remover esta foto">&times;</button></div>';
+      });
+      if (fotosExtras.length + 1 < MAX_FOTOS_GRUPO){
+        html += '<label class="foto-extra-add"><span class="foto-extra-mais">+</span><small>mais uma foto</small>' +
+          '<input type="file" accept="image/*" capture="environment" data-action="foto-extra-input" style="display:none;"></label>';
+      }
+      html += '</div>';
+      html += '<p class="hint" style="margin:6px 0 0;">Chegou mais de uma encomenda pra mesma pessoa? Toque no <strong>+</strong> e fotografe cada uma. O aviso vai numa mensagem só, com todas as fotos.</p>';
       if (ocrBusy) html += '<div class="status-line"><span class="spinner"></span>' + esc(ocrStatus || 'lendo...') + '</div>';
       if (rawText){
         html += '<div class="raw-text">' + esc(rawText.trim().slice(0,600) || '(nenhum texto reconhecido)') + '</div>';
@@ -2511,7 +2561,7 @@
     }
   }
 
-  async function registerPackage(){
+  async function registerPackage(fotoOverride){
     var remetente = (document.getElementById('f-remetente')||{}).value || '';
     var observacao = (document.getElementById('f-obs')||{}).value || '';
     var appEntrega = (document.getElementById('f-app-entrega')||{}).value || '';
@@ -2535,7 +2585,7 @@
       // etiqueta (modo manual), usa a foto opcional anexada à parte, se o
       // porteiro tiver escolhido uma. Melhor esforço: se o upload falhar, a
       // encomenda ainda assim é registrada sem a foto.
-      var fotoParaAnexar = photoDataUrl || pkgFotoManualDataUrl;
+      var fotoParaAnexar = fotoOverride || photoDataUrl || pkgFotoManualDataUrl;
       var caminhoFoto = fotoParaAnexar ? (condominioAtual.id + '/' + pkg.id + '.jpg') : null;
       if (fotoParaAnexar && !enfileirarAgora){
         try {
@@ -2573,6 +2623,7 @@
   function resetScan(){
     photoDataUrl = null; ocrStatus = null; ocrBusy = false; rawText = ''; guess = null; chosenResidentId = ''; manualMode = false;
     pkgFotoManualDataUrl = null; pkgFormDraft = null;
+    fotosExtras = []; lastRegisteredExtras = [];
   }
 
   /* ---------- bipagem rápida (leitor Bluetooth) ---------- */
@@ -2807,6 +2858,7 @@
     if (action === 'chip-remetente'){ var inp = document.getElementById('f-remetente'); if (inp) inp.value = btn.getAttribute('data-val'); return; }
     if (action === 'run-ocr'){ if (photoDataUrl) runOcr(photoDataUrl); return; }
     if (action === 'retake-photo'){ resetScan(); render(); return; }
+    if (action === 'remover-foto-extra'){ capturarPkgFormDraft(); fotosExtras.splice(parseInt(btn.getAttribute('data-i'), 10), 1); render(); return; }
     if (action === 'new-scan'){ resetScan(); lastRegisteredId = null; render(); return; }
     if (action === 'pick-resident'){ capturarPkgFormDraft(); chosenResidentId = btn.getAttribute('data-id'); manualMode = false; render(); return; }
     if (action === 'ident-pick-resident'){ capturarIdentFormDraft(); identChosenResidentId = btn.getAttribute('data-id'); identManualMode = false; render(); return; }
@@ -2830,11 +2882,13 @@
       if (!pkgShare){ return; }
       var dataUrlShare = photoDataUrl || pkgFotoManualDataUrl;
       if (!dataUrlShare){ showToast('A foto não está mais disponível nesta tela.'); return; }
+      // várias encomendas pra mesma pessoa: manda todas as fotos de uma vez, com uma mensagem só
+      var fotosShare = [dataUrlShare].concat(lastRegisteredExtras.length ? fotosExtras.slice(0, lastRegisteredExtras.length) : []);
+      var textoShare = lastRegisteredExtras.length ? buildMessageGrupo(pkgShare, lastRegisteredExtras) : buildMessage(pkgShare);
       try {
-        var blobShare = dataUrlToBlob(dataUrlShare);
-        var fileShare = new File([blobShare], 'encomenda.jpg', { type: 'image/jpeg' });
-        if (navigator.share && navigator.canShare && navigator.canShare({ files: [fileShare] })){
-          await navigator.share({ files: [fileShare], text: buildMessage(pkgShare) });
+        var filesShare = fotosShare.map(function(du, ix){ return new File([dataUrlToBlob(du)], 'encomenda' + (fotosShare.length > 1 ? '-' + (ix + 1) : '') + '.jpg', { type: 'image/jpeg' }); });
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: filesShare })){
+          await navigator.share({ files: filesShare, text: textoShare });
         } else {
           showToast('Este aparelho/navegador não deixa compartilhar foto e mensagem juntas. Use "Abrir WhatsApp e notificar" e mande a foto separadamente, se precisar.');
         }
@@ -3118,8 +3172,21 @@
     }
 
     if (action === 'registrar'){
-      if (savingPacote) return;
-      var pkg = await registerPackage();
+      if (savingPacote || registrandoGrupo) return;
+      registrandoGrupo = true;
+      var pkg;
+      try {
+        pkg = await registerPackage();
+        lastRegisteredExtras = [];
+        // mais de uma foto pra mesma pessoa: cada foto vira uma encomenda (assim
+        // cada uma pode ser retirada/conferida), mas o aviso vai numa mensagem só
+        if (pkg && fotosExtras.length){
+          for (var ix = 0; ix < fotosExtras.length; ix++){
+            var pkgX = await registerPackage(fotosExtras[ix]);
+            if (pkgX) lastRegisteredExtras.push(pkgX.id);
+          }
+        }
+      } finally { registrandoGrupo = false; }
       if (pkg){
         lastRegisteredId = pkg.id;
         // Avisa o morador na hora (push), se ele tiver conta e app instalado.
@@ -3340,6 +3407,28 @@
   document.addEventListener('visibilitychange', function(){ if (document.hidden && cameraEl) fecharCamera(); });
 
   document.addEventListener('change', function(e){
+    if (e.target.matches('[data-action="foto-extra-input"]')){
+      var fileExtra = e.target.files && e.target.files[0];
+      if (!fileExtra) return;
+      var readerExtra = new FileReader();
+      readerExtra.onload = function(ev){
+        var imgExtra = new Image();
+        imgExtra.onload = function(){
+          var maxWExtra = 900;
+          var scaleExtra = Math.min(1, maxWExtra / imgExtra.width);
+          var canvasExtra = document.createElement('canvas');
+          canvasExtra.width = Math.round(imgExtra.width * scaleExtra);
+          canvasExtra.height = Math.round(imgExtra.height * scaleExtra);
+          canvasExtra.getContext('2d').drawImage(imgExtra, 0, 0, canvasExtra.width, canvasExtra.height);
+          if (fotosExtras.length + 1 < MAX_FOTOS_GRUPO) fotosExtras.push(canvasExtra.toDataURL('image/jpeg', 0.85));
+          capturarPkgFormDraft();
+          render();
+        };
+        imgExtra.src = ev.target.result;
+      };
+      readerExtra.readAsDataURL(fileExtra);
+      return;
+    }
     if (e.target.matches('[data-action="photo-input"]')){
       var file = e.target.files && e.target.files[0];
       if (!file) return;
