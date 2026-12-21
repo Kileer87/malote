@@ -9,7 +9,7 @@
   "background_color": "#E9EFFA",
   "theme_color": "#EF6B2C",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "icons/natal-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/natal-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }
