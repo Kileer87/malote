@@ -126,6 +126,14 @@
     font-weight:600; box-shadow:var(--shadow);
   }
   .topbar-link:hover{ color:var(--ink); border-color:var(--accent); }
+  /* Celular estreito: os 3 botões (Painel, Alterar senha, Sair) não cabem numa
+     linha só ao lado da logo e o "Sair" ficava fora da tela, sem como tocar.
+     Aqui os botões passam pra uma segunda linha, todos visíveis. */
+  @media (max-width:560px){
+    .topbar{ flex-wrap:wrap; row-gap:10px; }
+    .names{ flex:1 1 120px; min-width:0; }
+    .topbar-link{ margin-left:0; }
+  }
   .word{ font-family:'Fraunces',ui-serif,Georgia,serif; font-weight:800; font-size:20px; letter-spacing:-.01em; line-height:1; }
   .sub{ color:var(--ink-muted); font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
 
@@ -3239,6 +3247,97 @@
       return;
     }
   });
+
+  // ===== Câmera dentro do próprio app =====
+  // Antes, "Tirar foto" abria o aplicativo de câmera do celular POR CIMA do Malote.
+  // Em vários Android o sistema fecha o Malote enquanto a câmera está aberta
+  // (pouca memória); ao voltar, o app recarregava do zero ("Carregando os dados do
+  // condomínio...") e a foto tirada se perdia. Agora a câmera abre numa tela dentro
+  // do próprio app: o Malote nunca sai da frente, então não é fechado pelo sistema.
+  // Se a câmera interna não abrir (sem permissão, aparelho antigo), cai no jeito
+  // de antes (câmera do celular), então a portaria nunca fica sem foto.
+  var cameraInternaFalhou = false;
+  var cameraEl = null, cameraStream = null;
+  function fecharCamera(){
+    if (cameraStream){ try { cameraStream.getTracks().forEach(function(t){ t.stop(); }); } catch (eT) { /* já parada */ } cameraStream = null; }
+    if (cameraEl && cameraEl.parentNode) cameraEl.parentNode.removeChild(cameraEl);
+    cameraEl = null;
+  }
+  function inputDaCamera(acao, original){
+    // o app redesenha a tela de tempos em tempos; se o campo original saiu da tela,
+    // usa o equivalente que está na tela agora
+    if (original && original.isConnected) return original;
+    return document.querySelector('input[type="file"][data-action="' + acao + '"][capture]') || document.querySelector('input[type="file"][data-action="' + acao + '"]');
+  }
+  function abrirCameraInterna(inputEl){
+    var acao = inputEl.getAttribute('data-action');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('sem camera'));
+    return navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    }).then(function(stream){
+      cameraStream = stream;
+      var wrap = document.createElement('div');
+      wrap.id = 'camera-interna';
+      wrap.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:1000;background:#000;';
+      var video = document.createElement('video');
+      video.setAttribute('playsinline', ''); video.setAttribute('autoplay', ''); video.muted = true;
+      video.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;background:#000;';
+      video.srcObject = stream;
+      var barra = document.createElement('div');
+      barra.style.cssText = 'position:absolute;left:0;right:0;bottom:0;padding:18px 20px calc(22px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;background:linear-gradient(to top,rgba(0,0,0,.65),rgba(0,0,0,0));';
+      var cancelar = document.createElement('button');
+      cancelar.type = 'button'; cancelar.textContent = 'Cancelar';
+      cancelar.style.cssText = 'width:96px;background:none;border:0;color:#fff;font-size:15px;font-weight:600;padding:12px 0;text-align:left;';
+      var tirarBtn = document.createElement('button');
+      tirarBtn.type = 'button'; tirarBtn.setAttribute('aria-label', 'Tirar foto');
+      tirarBtn.style.cssText = 'width:74px;height:74px;border-radius:50%;background:#fff;border:5px solid rgba(255,255,255,.55);box-shadow:0 0 0 3px rgba(0,0,0,.35);padding:0;';
+      var espaco = document.createElement('span');
+      espaco.style.cssText = 'width:96px;display:block;';
+      barra.appendChild(cancelar); barra.appendChild(tirarBtn); barra.appendChild(espaco);
+      var dica = document.createElement('div');
+      dica.textContent = 'Centralize a etiqueta e toque no botão branco';
+      dica.style.cssText = 'position:absolute;left:0;right:0;top:0;padding:calc(14px + env(safe-area-inset-top)) 16px 28px;color:#fff;font-size:14px;text-align:center;background:linear-gradient(to bottom,rgba(0,0,0,.6),rgba(0,0,0,0));';
+      wrap.appendChild(video); wrap.appendChild(dica); wrap.appendChild(barra);
+      document.body.appendChild(wrap);
+      cameraEl = wrap;
+      var p = video.play(); if (p && p.catch) p.catch(function(){ /* autoplay já cuida */ });
+      cancelar.addEventListener('click', fecharCamera);
+      tirarBtn.addEventListener('click', function(){
+        var w = video.videoWidth, h = video.videoHeight;
+        if (!w || !h) return; // a imagem ainda não começou
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(video, 0, 0, w, h);
+        c.toBlob(function(blob){
+          fecharCamera();
+          if (!blob){ showToast('Não consegui tirar a foto. Tente de novo.'); return; }
+          try {
+            var arquivo = new File([blob], 'foto-' + Date.now() + '.jpg', { type: 'image/jpeg' });
+            var dt = new DataTransfer(); dt.items.add(arquivo);
+            var alvo = inputDaCamera(acao, inputEl);
+            if (!alvo){ showToast('Não consegui anexar a foto. Toque em "Escolher foto".'); return; }
+            alvo.files = dt.files;
+            alvo.dispatchEvent(new Event('change', { bubbles: true }));
+          } catch (eF) { showToast('Não consegui anexar a foto. Toque em "Escolher foto".'); }
+        }, 'image/jpeg', 0.92);
+      });
+    });
+  }
+  // captura o toque nos campos "Tirar foto" (os que têm capture=) antes do navegador
+  // abrir a câmera do celular
+  document.addEventListener('click', function(e){
+    var inp = e.target;
+    if (!inp || !inp.matches || !inp.matches('input[type="file"][capture]')) return;
+    if (cameraInternaFalhou || cameraEl) return; // deixa abrir do jeito de antes
+    e.preventDefault();
+    abrirCameraInterna(inp).catch(function(){
+      cameraInternaFalhou = true;
+      fecharCamera();
+      showToast('Não consegui abrir a câmera dentro do app. Toque em "Tirar foto" de novo para usar a câmera do celular.');
+    });
+  }, true);
+  // se o app for pro fundo (ligação, troca de app), fecha a câmera e libera o aparelho
+  document.addEventListener('visibilitychange', function(){ if (document.hidden && cameraEl) fecharCamera(); });
 
   document.addEventListener('change', function(e){
     if (e.target.matches('[data-action="photo-input"]')){
