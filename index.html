@@ -1092,6 +1092,7 @@
       '<h2 style="margin-bottom:4px;">Pagar agora</h2>' +
       '<p class="hint">Assinatura do Malote — <strong>R$ 60,00/mês</strong>. Pague com Pix, crédito ou débito pelo Mercado Pago — liberação automática assim que o pagamento for aprovado.</p>' +
       '<a class="btn btn-primary" href="sindico/painel.html" style="width:100%;margin-top:10px;">Ir para pagamento</a>' +
+      '<button type="button" class="btn btn-outline" data-action="reverificar-bloqueio" style="width:100%;margin-top:10px;">Já paguei — verificar liberação</button>' +
       '</div>';
   }
 
@@ -2306,7 +2307,57 @@
     }
     return tudo;
   }
+  // Consulta no servidor se o condomínio está bloqueado agora. Devolve null se não
+  // deu pra saber (sem internet etc.) — nesse caso o app segue como já estava.
+  async function consultarBloqueio(){
+    try {
+      var rb, c;
+      if (modoPorteiro && porteiroAtual){
+        rb = await malote.from('porteiros').select('condominios(bloqueado, bloqueado_motivo)').eq('id', porteiroAtual.id).maybeSingle();
+        c = rb && rb.data && rb.data.condominios;
+      } else {
+        rb = await malote.from('condominios').select('bloqueado, bloqueado_motivo').eq('id', condominioAtual.id).maybeSingle();
+        c = rb && rb.data;
+      }
+      if (!rb || rb.error || !c) return null;
+      return { bloqueado: !!c.bloqueado, motivo: c.bloqueado_motivo || '' };
+    } catch (eBlq) { return null; }
+  }
+
+  // O bloqueio por falta de pagamento entra e sai sem o app saber (ele só olhava no
+  // momento de abrir). Resultado: quem estava com o app aberto quando o condomínio
+  // foi bloqueado/liberado ficava com a tela de "Acesso bloqueado" (ou com a lista
+  // de moradores vazia) até fechar e abrir de novo. Agora o app confere sozinho.
+  var checandoBloqueio = false;
+  async function reverificarBloqueio(manual){
+    if (checandoBloqueio || !condominioAtual || !condominioAtual.id) return;
+    checandoBloqueio = true;
+    try {
+      var blq = await consultarBloqueio();
+      if (!blq){ if (manual) showToast('Não consegui verificar agora. Confira a internet e tente de novo.'); return; }
+      if (blq.bloqueado === condominioAtual.bloqueado){
+        if (manual) showToast(blq.bloqueado ? 'Ainda bloqueado. O pagamento pode levar alguns minutos para ser confirmado.' : 'Acesso já está liberado.');
+        return;
+      }
+      condominioAtual.bloqueado = blq.bloqueado; condominioAtual.bloqueadoMotivo = blq.motivo;
+      if (blq.bloqueado){ render(); return; }
+      carregandoDados = true; render();
+      await carregarDados();
+      ligarRealtime();
+      showToast('Acesso liberado! Dados atualizados.');
+    } finally { checandoBloqueio = false; }
+  }
+
   async function carregarDados(){
+    // não troca as listas do aparelho por listas vazias se o servidor passou a
+    // bloquear este condomínio (o bloqueio faz o servidor devolver tudo vazio)
+    var blqAgora = await consultarBloqueio();
+    if (blqAgora && blqAgora.bloqueado){
+      condominioAtual.bloqueado = true; condominioAtual.bloqueadoMotivo = blqAgora.motivo;
+      carregandoDados = false;
+      render();
+      return;
+    }
     try {
       if (modoEmpresarial()){
         var linhasCol = await buscarEncomendasPaginado(function(){ return malote.from('colaboradores').select('*, unidades(nome), setores(nome)').eq('condominio_id', condominioAtual.id).order('id'); });
@@ -2858,6 +2909,7 @@
     if (action === 'chip-remetente'){ var inp = document.getElementById('f-remetente'); if (inp) inp.value = btn.getAttribute('data-val'); return; }
     if (action === 'run-ocr'){ if (photoDataUrl) runOcr(photoDataUrl); return; }
     if (action === 'retake-photo'){ resetScan(); render(); return; }
+    if (action === 'reverificar-bloqueio'){ reverificarBloqueio(true); return; }
     if (action === 'remover-foto-extra'){ capturarPkgFormDraft(); fotosExtras.splice(parseInt(btn.getAttribute('data-i'), 10), 1); render(); return; }
     if (action === 'new-scan'){ resetScan(); lastRegisteredId = null; render(); return; }
     if (action === 'pick-resident'){ capturarPkgFormDraft(); chosenResidentId = btn.getAttribute('data-id'); manualMode = false; render(); return; }
@@ -3405,6 +3457,9 @@
   }, true);
   // se o app for pro fundo (ligação, troca de app), fecha a câmera e libera o aparelho
   document.addEventListener('visibilitychange', function(){ if (document.hidden && cameraEl) fecharCamera(); });
+  // confere o bloqueio ao voltar pro app e, enquanto estiver na tela de bloqueio, a cada 30 s
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden && condominioAtual && !carregandoDados) reverificarBloqueio(false); });
+  setInterval(function(){ if (!document.hidden && condominioAtual && condominioAtual.bloqueado && navigator.onLine !== false) reverificarBloqueio(false); }, 30000);
 
   document.addEventListener('change', function(e){
     if (e.target.matches('[data-action="foto-extra-input"]')){
