@@ -551,6 +551,12 @@
       // outra coisa e manda direto pro leitor, que é a única tela dele.
       var pcheckSindico = await malote.rpc('auth_porteiro_condominio_id');
       if (!pcheckSindico.error && pcheckSindico.data){ location.replace('/index.html'); return; }
+      // porteiro de um condomínio bloqueado: o teste acima volta vazio (o servidor
+      // esconde o condomínio enquanto bloqueado), mas a própria linha dele continua
+      // visível. Sem isto ele caía na tela de cadastro de síndico e criava um
+      // condomínio novo sem querer. Manda pro leitor, que mostra o aviso de bloqueio.
+      var meuPorteiro = await malote.from('porteiros').select('id').eq('user_id', sessaoAtual.user.id).eq('ativo', true).maybeSingle();
+      if (!meuPorteiro.error && meuPorteiro.data){ location.replace('/index.html'); return; }
 
       var r = await malote.from('condominios').select('*').eq('user_id', sessaoAtual.user.id).maybeSingle();
       if (r.error && r.error.code !== 'PGRST116') { document.getElementById('carregando').style.display = 'none'; malotToast(malotErroMsg(r.error), 'erro'); return; }
@@ -2377,5 +2383,6 @@
   </script>
   <div class="cq-credit" title="Sistema desenvolvido por Cleiton Queiroz, em parceria com Silvana Pedrosa"><span>desenvolvido por</span><div class="cq-credit-logos"><img src="/parceiros/assets/logo-cq.png" alt="Cleiton Queiroz — Soluções em Tecnologia"><span class="cq-credit-sep" aria-hidden="true">+</span><img src="/parceiros/assets/logo-silvana-mark.png" alt="Silvana Pedrosa — Soluções Tecnológicas Inteligentes" style="height:18px;"></div></div>
 <script src="/parceiros/assets/natal.js"></script>
+<script src="/parceiros/assets/anonovo.js"></script>
 </body>
 </html>

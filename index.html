@@ -1082,6 +1082,15 @@
   }
 
   function renderBloqueado(){
+    if (modoPorteiro){
+      return '<div class="card" style="text-align:center;padding:44px 20px;">' +
+        '<h2>Acesso bloqueado</h2>' +
+        '<p class="hint" style="margin-top:8px;">O acesso da portaria está temporariamente bloqueado. Avise o síndico para regularizar o pagamento. Quando for liberado, esta tela atualiza sozinha.</p>' +
+        '</div>' +
+        '<div class="card" style="text-align:center;">' +
+        '<button type="button" class="btn btn-primary" data-action="reverificar-bloqueio" style="width:100%;">Já foi liberado — verificar</button>' +
+        '</div>';
+    }
     var motivo = condominioAtual.bloqueadoMotivo ? '<p class="hint" style="margin-top:8px;">' + esc(condominioAtual.bloqueadoMotivo) + '</p>' : '';
     return '<div class="card" style="text-align:center;padding:44px 20px;">' +
       '<h2>Acesso bloqueado</h2>' +
@@ -2315,6 +2324,8 @@
       if (modoPorteiro && porteiroAtual){
         rb = await malote.from('porteiros').select('condominios(bloqueado, bloqueado_motivo)').eq('id', porteiroAtual.id).maybeSingle();
         c = rb && rb.data && rb.data.condominios;
+        // a linha do porteiro aparece, mas o condomínio some = servidor bloqueou
+        if (rb && !rb.error && rb.data && !c) return { bloqueado: true, motivo: '' };
       } else {
         rb = await malote.from('condominios').select('bloqueado, bloqueado_motivo').eq('id', condominioAtual.id).maybeSingle();
         c = rb && rb.data;
@@ -2341,6 +2352,7 @@
       }
       condominioAtual.bloqueado = blq.bloqueado; condominioAtual.bloqueadoMotivo = blq.motivo;
       if (blq.bloqueado){ render(); return; }
+      if (modoPorteiro){ location.reload(); return; } // recomeça limpo, com o nome real do condomínio
       carregandoDados = true; render();
       await carregarDados();
       ligarRealtime();
@@ -2497,6 +2509,20 @@
         modoPorteiro = true;
         porteiroAtual = { id: rp.data.id, nome: rp.data.nome, cargo: rp.data.cargo };
         condRow = rp.data.condominios;
+      }
+    }
+    if (!condRow){
+      // Porteiro de um condomínio BLOQUEADO: o servidor esconde o condomínio dele
+      // enquanto estiver bloqueado, então a busca acima volta vazia. Antes o app
+      // achava que "esta conta ainda não tem condomínio" e mandava o porteiro pra
+      // tela de cadastro de síndico — e ele chegou a cadastrar um condomínio novo
+      // sem querer. Aqui reconhece que ele é porteiro (a própria linha dele sempre
+      // é visível) e mostra só o aviso de bloqueio.
+      var rpSolo = await malote.from('porteiros').select('id, nome, cargo, condominio_id').eq('user_id', sessao.user.id).eq('ativo', true).maybeSingle();
+      if (!rpSolo.error && rpSolo.data){
+        modoPorteiro = true;
+        porteiroAtual = { id: rpSolo.data.id, nome: rpSolo.data.nome, cargo: rpSolo.data.cargo };
+        condRow = { id: rpSolo.data.condominio_id, nome: 'Portaria', qtd_blocos: 1, bloqueado: true, bloqueado_motivo: '', tipo_operacao: 'condominial', foto_perfil_path: null };
       }
     }
     if (!condRow){
@@ -3734,5 +3760,6 @@
 </script>
 <div class="cq-credit" title="Sistema desenvolvido por Cleiton Queiroz, em parceria com Silvana Pedrosa"><span>desenvolvido por</span><div class="cq-credit-logos"><img src="images/logo-cq.png" alt="Cleiton Queiroz — Soluções em Tecnologia"><span class="cq-credit-sep" aria-hidden="true">+</span><img src="images/logo-silvana-mark.png" alt="Silvana Pedrosa — Soluções Tecnológicas Inteligentes" style="height:18px;"></div></div>
 <script src="parceiros/assets/natal.js"></script>
+<script src="parceiros/assets/anonovo.js"></script>
 </body>
 </html>
